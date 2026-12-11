@@ -1,0 +1,227 @@
+import { execFile } from "node:child_process";
+import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join, resolve, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs, promisify } from "node:util";
+
+import { defaultDestination } from "./autoUpdate.ts";
+
+const run = promisify(execFile);
+
+export interface LauncherEnv {
+    // The command (argv) the app entry should run, already resolved: either
+    // [nodePath, scriptPath] or [standaloneBinaryPath].
+    exec: string[];
+    home: string;
+    appData?: string;
+    // Absolute path to an icon source (on Windows, the installed Phoenix .exe, whose embedded Discord
+    // Development logo is red). Omitted when the app is not installed yet; the shortcut then has no icon.
+    icon?: string;
+}
+
+interface PlanFile {
+    path: string;
+    contents: string;
+    mode?: number;
+}
+
+interface Plan {
+    files: PlanFile[];
+    commands: { cmd: string; args: string[] }[];
+    // Paths/commands to undo an install.
+    remove: string[];
+    uninstallCommands?: { cmd: string; args: string[] }[];
+    description: string;
+}
+
+function quoteArg(value: string) {
+    return `"${value.replace(/"/g, '\\"')}"`;
+}
+
+// Describes the per-user app entry that runs launch.ts, so Phoenix shows up like
+// a normal app and checks for updates at launch. Pure, so it can be asserted in
+// tests without touching the real system.
+export function launcherPlan(platform: NodeJS.Platform, env: LauncherEnv): Plan {
+    const exec = env.exec.map(quoteArg).join(" ");
+    const workingDir = dirname(env.exec[env.exec.length - 1]);
+    if (platform === "linux") {
+        const dir = join(env.home, ".local", "share", "applications");
+        const path = join(dir, "discord-phoenix.desktop");
+        const contents = `[Desktop Entry]
+Name=Discord Phoenix
+Comment=Discord Phoenix (patched, updates at launch)
+Exec=${exec} %U
+Icon=discord
+Type=Application
+Categories=Network;InstantMessaging;
+StartupWMClass=discord
+Terminal=false
+MimeType=x-scheme-handler/discord;
+`;
+        return {
+            files: [{ path, contents }],
+            commands: [{ cmd: "update-desktop-database", args: [dir] }],
+            remove: [path],
+            description: `app menu entry ${path}`
+        };
+    }
+    if (platform === "darwin") {
+        const app = join(env.home, "Applications", "Discord Phoenix.app");
+        const binary = join(app, "Contents", "MacOS", "launch");
+        const plist = join(app, "Contents", "Info.plist");
+        const launcher = `#!/bin/sh\nexec ${exec} "$@"\n`;
+        const info = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Discord Phoenix</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.acerhizmq.discord-phoenix</string>
+    <key>CFBundleExecutable</key>
+    <string>launch</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>Discord</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>discord</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>
+`;
+        return {
+            files: [
+                { path: plist, contents: info },
+                { path: binary, contents: launcher, mode: 0o755 }
+            ],
+            commands: [],
+            remove: [app],
+            description: `app bundle ${app}`
+        };
+    }
+    if (platform === "win32") {
+        // win32.join so the .lnk paths use backslashes regardless of the host OS.
+        const programs = win32.join(
+            env.appData ?? win32.join(env.home, "AppData", "Roaming"),
+            "Microsoft",
+            "Windows",
+            "Start Menu",
+            "Programs"
+        );
+        // A Start Menu entry and a Desktop shortcut, both named "Discord Phoenix".
+        const links = [
+            win32.join(programs, "Discord Phoenix.lnk"),
+            win32.join(env.home, "Desktop", "Discord Phoenix.lnk")
+        ];
+        const target = env.exec[0];
+        const args = env.exec
+            .slice(1)
+            .map(a => `"${a}"`)
+            .join(" ");
+        // PowerShell is the portable way to create a .lnk without extra tooling.
+        const commands = links.map(link => {
+            const ps = [
+                `$s = (New-Object -ComObject WScript.Shell).CreateShortcut(${JSON.stringify(link)})`,
+                `$s.TargetPath = ${JSON.stringify(target)}`,
+                `$s.Arguments = ${JSON.stringify(args)}`,
+                `$s.WorkingDirectory = ${JSON.stringify(workingDir)}`,
+                ...(env.icon ? [`$s.IconLocation = ${JSON.stringify(`${env.icon},0`)}`] : []),
+                `$s.Save()`
+            ].join("; ");
+            return { cmd: "powershell", args: ["-NoProfile", "-Command", ps] };
+        });
+        return {
+            files: [],
+            commands,
+            remove: links,
+            description: `Start Menu and Desktop shortcuts for Discord Phoenix`
+        };
+    }
+    throw new Error(`Unsupported platform: ${platform}`);
+}
+
+// On Windows, the installed Phoenix executable carries the red Discord Development icon; point the
+// shortcuts at it. Returns undefined when it is not there yet (nothing downloaded), so no icon is set.
+async function phoenixIcon(destination: string | undefined) {
+    if (process.platform !== "win32" || !destination) {
+        return undefined;
+    }
+    try {
+        const manifest = JSON.parse(await readFile(win32.join(destination, "discord-packaging.json"), "utf8"));
+        const name = typeof manifest.runtime_executable === "string" ? manifest.runtime_executable : undefined;
+        if (!name) {
+            return undefined;
+        }
+        const exe = win32.join(destination, `${name}.exe`);
+        await stat(exe);
+        return exe;
+    } catch {
+        return undefined;
+    }
+}
+
+// Creates (or with uninstall=true, removes) the per-user app entry that runs `exec`.
+export async function installLauncher(exec: string[], uninstall: boolean, destination?: string) {
+    const icon = uninstall ? undefined : await phoenixIcon(destination);
+    const plan = launcherPlan(process.platform, { exec, home: homedir(), appData: process.env.APPDATA, icon });
+
+    if (uninstall) {
+        for (const path of plan.remove) {
+            await rm(path, { recursive: true, force: true });
+        }
+        for (const { cmd, args } of plan.uninstallCommands ?? []) {
+            await run(cmd, args).catch(() => undefined);
+        }
+        console.log(`Removed ${plan.description}`);
+        return;
+    }
+
+    for (const file of plan.files) {
+        await mkdir(dirname(file.path), { recursive: true });
+        await writeFile(file.path, file.contents);
+        if (file.mode !== undefined) {
+            await chmod(file.path, file.mode);
+        }
+    }
+    for (const { cmd, args } of plan.commands) {
+        // update-desktop-database is optional; a missing tool must not fail the install.
+        await run(cmd, args).catch(error => {
+            console.warn(`Skipped '${cmd}': ${error instanceof Error ? error.message : String(error)}`);
+        });
+    }
+    console.log(`Installed ${plan.description}`);
+}
+
+async function main() {
+    const { values } = parseArgs({
+        options: { uninstall: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } }
+    });
+    if (values.help) {
+        console.log(
+            `
+Usage: pnpm install-launcher [--uninstall]
+
+Creates a per-user app entry that runs scripts/launch.ts, so Discord Phoenix opens
+like a normal app and checks for updates on launch. Linux writes a .desktop entry,
+macOS an app bundle in ~/Applications, Windows a Start Menu shortcut.
+--uninstall removes it.`.trim()
+        );
+        return;
+    }
+
+    const script = resolve(fileURLToPath(import.meta.url), "..", "launch.ts");
+    await installLauncher([process.execPath, script], Boolean(values.uninstall), defaultDestination());
+}
+
+if (import.meta.main) {
+    main().catch(error => {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+    });
+}

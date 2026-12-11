@@ -1,0 +1,316 @@
+---
+import DesktopDownload from "../components/DesktopDownload.svelte";
+import DetailsCard from "../components/DetailsCard.svelte";
+import DownloadForm from "../components/DownloadForm.svelte";
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="color-scheme" content="light dark" />
+        <meta name="viewport" content="width=device-width" />
+        <title>PhoenixPatcher — Unlock Discord Phoenix (fix "No Access")</title>
+        <meta
+            name="description"
+            content="PhoenixPatcher unlocks Discord Phoenix: patch out the 'No Access / select users' gate, enable Experiments, and auto-update on Windows, Linux, and macOS."
+        />
+    </head>
+    <body>
+        <header>
+            <h1>PhoenixPatcher</h1>
+            <a href="https://github.com/gutsv-project/PhoenixPatcher">Source code</a>
+        </header>
+        <main>
+            <DetailsCard
+                title="Please run the patcher locally if you can"
+                description="Recommended for faster, more reliable builds"
+                filled
+            >
+                <ol class="setup-steps">
+                    <li>
+                        Install <a href="https://nodejs.org/en/download">Node.js 24 or newer</a>
+                    </li>
+                    <li>
+                        Download and extract the{" "}
+                        <a href="https://github.com/gutsv-project/PhoenixPatcher/archive/refs/heads/main.zip">
+                            source code zip
+                        </a>
+                    </li>
+                    <li>Open a terminal in the extracted folder</li>
+                </ol>
+
+                <section>
+                    <h3>Build for Desktop</h3>
+                    <p>
+                        Run the following command. Once done, it will print the folder containing the built app. Move
+                        this folder to a location you can easily access. Open the app by running the Discord Development
+                        executable.
+                        <code>node scripts/patchDesktop.ts</code>
+                    </p>
+                </section>
+                <section>
+                    <h3>Build for Android</h3>
+                    <p>
+                        Run the following command. Adjust the architecture, density, package name, and output file as
+                        needed.
+                        <code>
+                            node scripts/patchAndroid.ts --architecture arm64_v8a --density xxhdpi --language en
+                            --package com.discord.phoenix --output phoenix.apk
+                        </code>
+                    </p>
+                </section>
+            </DetailsCard>
+            <div class="main">
+                <fieldset class="platform-picker">
+                    <legend class="visually-hidden">Download platform</legend>
+                    <input class="visually-hidden" type="radio" name="platform" id="desktop" checked />
+                    <label for="desktop" id="desktop-label">
+                        Desktop
+                    </label>
+                    <input class="visually-hidden" type="radio" name="platform" id="android" />
+                    <label for="android" id="android-label">
+                        Android
+                    </label>
+                </fieldset>
+                <section id="desktop-panel" aria-labelledby="desktop-label">
+                    <p>Download and patch Phoenix from Discord's server.</p>
+                    <DesktopDownload client:load />
+                </section>
+                <section id="android-panel" aria-labelledby="android-label">
+                    <p>Download and patch the latest Discord Alpha APK from the Google Play Store.</p>
+                    <DownloadForm client:load />
+                </section>
+            </div>
+        </main>
+    </body>
+</html>
+
+<style>
+    :global(:root) {
+        color-scheme: light dark;
+        --surface: light-dark(white, #24242d);
+        --accent: light-dark(#494fa5, #b5baff);
+        --accent-text: light-dark(white, #202348);
+        --border: light-dark(#dddde6, #484853);
+        --muted: light-dark(#545460, #c5c5d0);
+    }
+
+    body {
+        font-family: Roboto, system-ui, sans-serif;
+        color: light-dark(#232331, #f2f2f6);
+        margin: 0;
+        padding: clamp(1.25rem, 6vw, 4rem) 1rem;
+        background: light-dark(#f4f4f8, #18181e);
+    }
+
+    header,
+    main {
+        box-sizing: border-box;
+        max-width: 38rem;
+        margin-inline: auto;
+    }
+
+    header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1rem;
+        margin-bottom: 1.25rem;
+    }
+
+    h1 {
+        font-size: clamp(1.5rem, 4vw, 1.8rem);
+        line-height: 1.2;
+        margin: 0;
+    }
+
+    h3 {
+        margin-top: 0;
+    }
+
+    header a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.5rem;
+        padding-inline: 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        background: var(--surface);
+        color: var(--accent);
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-underline-offset: 0.2em;
+    }
+
+    main {
+        display: grid;
+        gap: 1rem;
+    }
+
+    ol,
+    ul {
+        margin: 0;
+        padding-inline-start: 1.5rem;
+    }
+
+    ol a {
+        color: var(--accent);
+    }
+
+    .setup-steps {
+        margin-bottom: 0.5rem;
+    }
+
+    .setup-steps li + li {
+        margin-top: 0.75rem;
+    }
+
+    code {
+        display: block;
+        padding: 0.75rem 1rem;
+        margin-block: 0.5rem;
+        border-radius: 0.5rem;
+        background: light-dark(#e9e7ef, #2b2b33);
+        user-select: all;
+    }
+
+    .main {
+        overflow-wrap: anywhere;
+        padding: clamp(1rem, 4vw, 2rem);
+        border: 1px solid var(--border);
+        border-radius: 0.875rem;
+        background: var(--surface);
+    }
+
+    .platform-picker {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.25rem;
+        min-inline-size: 0;
+        margin: 0 0 1.25rem;
+        padding: 0.25rem;
+        border: 1px solid var(--border);
+        border-radius: 0.625rem;
+        background: light-dark(#f4f4f8, #18181e);
+    }
+
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        min-height: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .platform-picker label {
+        display: grid;
+        place-items: center;
+        min-height: 2.5rem;
+        padding: 0.125rem 0.25rem;
+        border: 1px solid transparent;
+        border-radius: 0.4rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .platform-picker input:checked + label {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-text);
+    }
+
+    .platform-picker input:focus-visible + label {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    main:has(#desktop:checked) #android-panel,
+    main:has(#android:checked) #desktop-panel {
+        display: none;
+    }
+
+    p {
+        margin: 0 0 1.25rem;
+        line-height: 1.5;
+        color: var(--muted);
+    }
+</style>
+
+<style is:global>
+    form,
+    form label,
+    .form-fields {
+        display: grid;
+    }
+
+    form,
+    .form-fields {
+        gap: 1rem;
+    }
+
+    @media (min-width: 36rem) {
+        .form-fields {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    form label {
+        gap: 0.45rem;
+        font-weight: 600;
+    }
+
+    input:not([type="checkbox"]),
+    select,
+    button {
+        font: inherit;
+        min-height: 3rem;
+    }
+
+    input:not([type="checkbox"]),
+    select {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 0 0.75rem;
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid light-dark(#787886, #90909e);
+        border-radius: 0.4rem;
+    }
+
+    select {
+        appearance: none;
+        padding-right: 2.5rem;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 8'%3E%3Cpath d='m1 1 6 6 6-6' fill='none' stroke='%237c7c88' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-size: 0.875rem 0.5rem;
+        background-position: right 1rem center;
+    }
+
+    @media (forced-colors: active) {
+        select {
+            appearance: auto;
+            background-image: none;
+        }
+    }
+
+    button {
+        color: var(--accent-text);
+        background: var(--accent);
+        border: 0;
+        border-radius: 0.5rem;
+        padding-inline: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    button:disabled {
+        opacity: 0.65;
+        cursor: default;
+    }
+</style>

@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+
+import { launcherPlan } from "./install-launcher.ts";
+
+const env = {
+    exec: ["/usr/bin/node", "/repo/scripts/launch.ts"],
+    home: "/home/me",
+    appData: "C:\\Users\\me\\AppData\\Roaming"
+};
+
+// Linux: a .desktop entry whose Exec runs launch.ts.
+const linux = launcherPlan("linux", env);
+assert.equal(linux.files[0].path, "/home/me/.local/share/applications/discord-phoenix.desktop");
+assert.match(linux.files[0].contents, /Exec="\/usr\/bin\/node" "\/repo\/scripts\/launch\.ts" %U/);
+assert.match(linux.files[0].contents, /x-scheme-handler\/discord/);
+assert.deepEqual(linux.remove, ["/home/me/.local/share/applications/discord-phoenix.desktop"]);
+
+// macOS: an app bundle with an exec stub and an Info.plist registering discord://.
+const mac = launcherPlan("darwin", env);
+const stub = mac.files.find(f => f.path.endsWith("/MacOS/launch"));
+assert.ok(stub, "has a MacOS/launch stub");
+assert.equal(stub.mode, 0o755, "stub is executable");
+assert.match(stub.contents, /exec "\/usr\/bin\/node" "\/repo\/scripts\/launch\.ts"/);
+assert.ok(
+    mac.files.some(f => f.path.endsWith("Info.plist") && /CFBundleURLSchemes/.test(f.contents)),
+    "has an Info.plist with the discord scheme"
+);
+assert.deepEqual(mac.remove, ["/home/me/Applications/Discord Phoenix.app"]);
+
+// Windows: PowerShell commands that create a Start Menu AND a Desktop .lnk pointing at launch.ts.
+const win = launcherPlan("win32", env);
+assert.equal(win.files.length, 0, "no plain files on Windows");
+assert.equal(win.commands.length, 2, "one shortcut in the Start Menu, one on the Desktop");
+const [startMenu, desktop] = win.commands;
+assert.equal(startMenu.cmd, "powershell");
+assert.match(startMenu.args.at(-1)!, /Start Menu\\\\Programs\\\\Discord Phoenix\.lnk/);
+assert.match(startMenu.args.at(-1)!, /TargetPath = "\/usr\/bin\/node"/);
+assert.match(desktop.args.at(-1)!, /Desktop\\\\Discord Phoenix\.lnk/);
+assert.equal(win.remove.length, 2, "removes both shortcuts");
+
+// With an icon (the installed Phoenix .exe), both shortcuts set IconLocation.
+const withIcon = launcherPlan("win32", { ...env, icon: "C:\\\\DP\\\\Discord.exe" });
+assert.ok(
+    withIcon.commands.every(c => /IconLocation = ".*Discord\.exe,0"/.test(c.args.at(-1)!)),
+    "both shortcuts carry the app icon"
+);
+assert.ok(
+    !win.commands.some(c => /IconLocation/.test(c.args.at(-1)!)),
+    "no IconLocation when the app is not installed yet"
+);
+
+assert.throws(() => launcherPlan("freebsd" as NodeJS.Platform, env), /Unsupported platform/);
+
+console.log("install-launcher self-test passed.");
