@@ -1,5 +1,5 @@
-import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { createWriteStream, existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -54,6 +54,22 @@ async function extractDesktop(
     }
 }
 
+// Discord Phoenix keeps its session and caches inside the install directory, so replacing it with a
+// fresh build would log the user out. After the new build is live, move over every top-level entry
+// from the previous install that the fresh build does not ship (the runtime-created user data). Top
+// level only and best-effort: build components keep stable directory names across versions, so a
+// whole top-level entry the new build lacks is user data, not a removed build file.
+export async function preserveUserData(previous: string, current: string) {
+    const entries = await readdir(previous, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+        const target = join(current, entry.name);
+        if (existsSync(target)) {
+            continue;
+        }
+        await rename(join(previous, entry.name), target).catch(() => undefined);
+    }
+}
+
 // Patches the build into a staging directory, then atomically swaps it into place.
 // A previous install is kept as a backup and restored if the swap fails, so the
 // existing (working) app is never lost to a bad update.
@@ -89,6 +105,9 @@ export async function writeDesktopDirectory(
                 }
             }
             throw error;
+        }
+        if (replacing) {
+            await preserveUserData(backup, destination);
         }
     } finally {
         if (!keepBackup) {
