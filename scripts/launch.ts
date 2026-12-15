@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -10,6 +10,15 @@ import { defaultDestination, hostPlatform, resolveChannel, runOnce, savedChannel
 // (development ships "DiscordDevelopment", stable "Discord"), read from its packaging manifest.
 const entrypointSuffix = { linux: "", darwin: ".app", win32: ".exe" };
 const developmentName = { linux: "DiscordDevelopment", darwin: "Discord Development", win32: "DiscordDevelopment" };
+
+// Root launcher base names per platform, most common first. Used when the packaging manifest is
+// missing or names a file that is not actually installed (e.g. a stable install has "Discord", not
+// the development default), so we never spawn a path that does not exist.
+const launcherCandidates: Record<keyof typeof entrypointSuffix, string[]> = {
+    linux: ["Discord", "DiscordDevelopment", "DiscordCanary", "DiscordPtb"],
+    darwin: ["Discord", "Discord Development", "Discord Canary", "Discord PTB"],
+    win32: ["Discord", "DiscordDevelopment", "DiscordCanary", "DiscordPTB"]
+};
 
 // Add the platform entry-point extension unless the name already carries it. Discord's
 // Windows packaging manifest lists runtime_executable as "DiscordDevelopment.exe" already,
@@ -24,16 +33,27 @@ function entrypoint(destination: string) {
     if (!(platform in entrypointSuffix)) {
         throw new Error(`Unsupported platform: ${process.platform}`);
     }
-    let name = developmentName[platform];
+    // Prefer the build's own manifest, but only when the file it names is actually present: a stable
+    // install names "Discord", and a missing/stale manifest must not strand us on a nonexistent path.
     try {
         const manifest = JSON.parse(readFileSync(join(destination, "discord-packaging.json"), "utf8"));
         if (typeof manifest.runtime_executable === "string" && manifest.runtime_executable) {
-            name = manifest.runtime_executable;
+            const named = withEntrypointSuffix(manifest.runtime_executable, platform);
+            if (existsSync(join(destination, named))) {
+                return named;
+            }
         }
     } catch {
-        // No readable manifest (e.g. nothing installed yet); fall back to the development launcher name.
+        // No readable manifest (e.g. nothing installed yet); scan for whichever launcher is installed.
     }
-    return withEntrypointSuffix(name, platform);
+    for (const candidate of launcherCandidates[platform]) {
+        const named = withEntrypointSuffix(candidate, platform);
+        if (existsSync(join(destination, named))) {
+            return named;
+        }
+    }
+    // Nothing is installed yet; keep the development default so the error names a concrete file.
+    return withEntrypointSuffix(developmentName[platform], platform);
 }
 
 export function launchCommand(destination: string, forward: string[]) {
