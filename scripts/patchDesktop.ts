@@ -181,7 +181,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
         }
         console.log(output);
     } finally {
-        await rm(directory, { recursive: true, force: true });
+        await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
 }
 

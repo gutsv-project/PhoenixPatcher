@@ -8,6 +8,28 @@ import type { architectures, platforms } from "../../src/desktop/download.ts";
 import { checkOutput } from "./output.ts";
 import { trackBytes } from "./progress.ts";
 
+function isRetryableRenameError(error: unknown): error is NodeJS.ErrnoException {
+    return error instanceof Error && "code" in error && (error.code === "EPERM" || error.code === "EBUSY");
+}
+
+// Windows can briefly lock files a running Discord holds, so a rename over the live install may fail
+// with EPERM/EBUSY; retry a few times with a small backoff. Ported from upstream PR #39.
+async function renameWithRetry(source: string, destination: string) {
+    const retries = 5;
+    const retryDelay = 100;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await rename(source, destination);
+            return;
+        } catch (error) {
+            if (attempt === retries || !isRetryableRenameError(error)) {
+                throw error;
+            }
+            await new Promise(resolve => setTimeout(resolve, retryDelay * (attempt + 1)));
+        }
+    }
+}
+
 async function extractDesktop(
     tar: Blob,
     platform: keyof typeof platforms,
@@ -51,14 +73,14 @@ export async function writeDesktopDirectory(
         await extractDesktop(tar, platform, arch, staging, options);
         const replacing = checkOutput(destination, force, "directory");
         if (replacing) {
-            await rename(destination, backup);
+            await renameWithRetry(destination, backup);
         }
         try {
-            await rename(staging, destination);
+            await renameWithRetry(staging, destination);
         } catch (error) {
             if (replacing) {
                 try {
-                    await rename(backup, destination);
+                    await renameWithRetry(backup, destination);
                 } catch (restoreError) {
                     keepBackup = true;
                     throw new Error(`Could not replace or restore ${destination}. Previous output is at ${backup}.`, {
@@ -70,7 +92,7 @@ export async function writeDesktopDirectory(
         }
     } finally {
         if (!keepBackup) {
-            await rm(stagingDirectory, { recursive: true, force: true });
+            await rm(stagingDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
     }
 }
