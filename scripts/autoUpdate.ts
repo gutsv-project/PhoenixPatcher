@@ -180,8 +180,9 @@ export async function runOnce(
     const installed = state.installs[destination];
     const exists = await directoryExists(destination);
 
-    // Persist the channel choice even when no update follows, so later launches keep it.
-    if (installed && installed.channel !== channel) {
+    // Persist the channel choice even when no update follows, so later launches keep it —
+    // but never on a dry --check run, which must not mutate the saved state.
+    if (!checkOnly && installed && installed.channel !== channel) {
         installed.channel = channel;
         await writeState(state);
     }
