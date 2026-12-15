@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { isArchitecture, isChannel, isPlatform } from "../src/desktop/download.ts";
-import { defaultDestination, hostPlatform, runOnce, savedChannel } from "./autoUpdate.ts";
+import { isArchitecture, isPlatform } from "../src/desktop/download.ts";
+import { defaultDestination, hostPlatform, resolveChannel, runOnce } from "./autoUpdate.ts";
 import { installLauncher } from "./install-launcher.ts";
 import { updateThenLaunch } from "./launch.ts";
 
@@ -16,8 +16,8 @@ Usage:
 
 Downloads the official Phoenix build from Discord and patches out the account gate
 locally (Experiments on by default). No Discord files are bundled; updates re-patch
-automatically on the next launch. Use --channel stable|development to pick the track
-(remembered per install; default stable).`;
+automatically on the next launch. Use --channel stable|development to pick the track;
+without it, the first install asks, then the choice is remembered per install.`;
 
 const commands = new Set(["update", "install", "uninstall", "launch"]);
 
@@ -52,11 +52,7 @@ async function main() {
         return;
     }
 
-    const channel =
-        (typeof values.channel === "string" ? values.channel : undefined) ?? (await savedChannel(destination));
-    if (!isChannel(channel)) {
-        throw new Error("Choose --channel stable or development.");
-    }
+    const channel = await resolveChannel(destination, typeof values.channel === "string" ? values.channel : undefined);
 
     if (sub === "update") {
         const platform = hostPlatform();

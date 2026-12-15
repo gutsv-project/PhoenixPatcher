@@ -3,6 +3,7 @@ import { createWriteStream, openAsBlob } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { pipeline } from "node:stream/promises";
 import { parseArgs, styleText } from "node:util";
 import { createBrotliDecompress } from "node:zlib";
@@ -98,6 +99,43 @@ export function defaultDestination() {
 export async function savedChannel(destination: string): Promise<keyof typeof channels> {
     const saved = (await readState()).installs[destination]?.channel;
     return typeof saved === "string" && isChannel(saved) ? saved : defaultChannel;
+}
+
+// Ask once, on a fresh install, which track to follow. Only prompts on an interactive terminal
+// (the Windows install.bat or a shell); a GUI launch has no TTY and silently takes the default.
+async function promptChannel(): Promise<keyof typeof channels> {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        return defaultChannel;
+    }
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+        const answer = (
+            await rl.question(
+                "Hangi Phoenix sürümü kurulsun? [1] Stable  [2] Development (kırmızı ikon)\nSeçim [1/2, varsayılan 1]: "
+            )
+        )
+            .trim()
+            .toLowerCase();
+        return answer === "2" || answer.startsWith("d") ? "development" : "stable";
+    } finally {
+        rl.close();
+    }
+}
+
+// The channel for this run: an explicit --channel wins; otherwise the choice saved for this install;
+// otherwise ask (fresh install), falling back to the default when not running interactively.
+export async function resolveChannel(destination: string, flag?: string): Promise<keyof typeof channels> {
+    if (typeof flag === "string" && flag) {
+        if (!isChannel(flag)) {
+            throw new Error("Choose --channel stable or development.");
+        }
+        return flag;
+    }
+    const saved = (await readState()).installs[destination]?.channel;
+    if (typeof saved === "string" && isChannel(saved)) {
+        return saved;
+    }
+    return promptChannel();
 }
 
 function versionFromFilename(filename: string) {
@@ -288,10 +326,7 @@ The install state is stored in ${stateFile}.`.trim()
 
     const destination = resolve(values.output ?? defaultDestination());
     const experiments = !values["no-experiments"];
-    const channel = values.channel ?? (await savedChannel(destination));
-    if (!isChannel(channel)) {
-        throw new Error("Choose --channel stable or development.");
-    }
+    const channel = await resolveChannel(destination, values.channel);
 
     const controller = new AbortController();
     const stop = () => controller.abort();

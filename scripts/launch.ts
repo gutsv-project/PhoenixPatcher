@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { type channels, isArchitecture, isChannel, isPlatform } from "../src/desktop/download.ts";
-import { defaultDestination, hostPlatform, runOnce, savedChannel } from "./autoUpdate.ts";
+import { type channels, isArchitecture, isPlatform } from "../src/desktop/download.ts";
+import { defaultDestination, hostPlatform, resolveChannel, runOnce, savedChannel } from "./autoUpdate.ts";
 
 // Root-level entry point suffix per platform. The base name is the build's own runtime_executable
 // (development ships "DiscordDevelopment", stable "Discord"), read from its packaging manifest.
@@ -104,11 +104,7 @@ Discord still starts.`.trim()
     const destination = resolve(
         typeof values.output === "string" && values.output ? values.output : defaultDestination()
     );
-    const channel =
-        (typeof values.channel === "string" ? values.channel : undefined) ?? (await savedChannel(destination));
-    if (!isChannel(channel)) {
-        throw new Error("Choose --channel stable or development.");
-    }
+    const channel = await resolveChannel(destination, typeof values.channel === "string" ? values.channel : undefined);
     await updateThenLaunch(destination, positionals as string[], channel);
 }
 
