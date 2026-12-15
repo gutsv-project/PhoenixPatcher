@@ -205,11 +205,9 @@ async function buildStandalone() {
         await run("bun", ["build", "--compile", `--target=${target.bun}`, cli, "--outfile", exe], {
             maxBuffer: 64 * 1024 * 1024
         });
-        await writeFile(join(stage, "README.txt"), standaloneReadme);
-        await run("zip", ["-r", "-q", `${name}.zip`, name], { cwd: outDir });
+        // No standalone .zip is shipped; the compiled binary is only embedded in the
+        // Windows portable/setup packages below.
         exes.set(`${target.os}-${target.arch}`, exe);
-        console.log(`Built ${name}.zip`);
-        built++;
     }
     return { exes, stages, built };
 }

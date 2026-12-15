@@ -33,8 +33,10 @@ Both are self-contained. Windows needs no Node.js.
 
 ### Linux and macOS
 
-- **Standalone** (`...-standalone-<os>-<arch>.zip`) — one binary, no Node.js. Run `discord-phoenix` to update and launch; run `discord-phoenix install` to add an app entry.
-- **Setup / Portable** — the Node.js packages, if you run from source (Node.js 24 or newer).
+- **Setup** (`...-setup-<os>.zip`) — unzip, run `install.sh` (macOS: `install.command`). It downloads and patches Phoenix, then adds an app entry.
+- **Portable** (`...-portable-<os>.zip`) — unzip, run the `Discord Phoenix` launcher to run it in place.
+
+These need Node.js 24 or newer (https://nodejs.org).
 
 > macOS note: patching changes Discord's code signature, so macOS may refuse to run the modified app.
 
