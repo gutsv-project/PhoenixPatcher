@@ -1,17 +1,19 @@
 import type { APIRoute } from "astro";
 
-import { downloadDesktop, isArchitecture, isPlatform } from "../../../desktop/download.ts";
+import { defaultChannel, downloadDesktop, isArchitecture, isChannel, isPlatform } from "../../../desktop/download.ts";
 
 export const prerender = false;
 
 export const GET: APIRoute = async ({ url, request }) => {
     const platform = url.searchParams.get("platform") ?? "";
     const arch = url.searchParams.get("arch") ?? "";
+    const channelParam = url.searchParams.get("channel") ?? "";
+    const channel = isChannel(channelParam) ? channelParam : defaultChannel;
     if (!isPlatform(platform) || !isArchitecture(arch)) {
         return new Response("Unsupported desktop platform or architecture.", { status: 400 });
     }
     try {
-        const { body, filename } = await downloadDesktop(platform, arch, request.signal);
+        const { body, filename } = await downloadDesktop(platform, arch, channel, request.signal);
         const headers = {
             "Cache-Control": "no-store",
             "Content-Type": "application/x-tar",

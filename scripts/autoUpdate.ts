@@ -10,9 +10,12 @@ import { createBrotliDecompress } from "node:zlib";
 import type { DesktopPatchOptions } from "../src/desktop/archive.ts";
 import {
     type architectures,
+    channels,
+    defaultChannel,
     downloadDesktopPackage,
     getDesktopPackage,
     isArchitecture,
+    isChannel,
     isPlatform,
     type platforms
 } from "../src/desktop/download.ts";
@@ -26,6 +29,7 @@ interface Installation {
     version: string;
     platform: keyof typeof platforms;
     arch: keyof typeof architectures;
+    channel: keyof typeof channels;
     experiments: boolean;
     updatedAt: string;
 }
@@ -88,6 +92,12 @@ export function defaultDestination() {
         default:
             return join(home, ".local", "share", "DiscordPhoenix");
     }
+}
+
+// The channel this install follows (persisted in the state file), or the default.
+export async function savedChannel(destination: string): Promise<keyof typeof channels> {
+    const saved = (await readState()).installs[destination]?.channel;
+    return typeof saved === "string" && isChannel(saved) ? saved : defaultChannel;
 }
 
 function versionFromFilename(filename: string) {
@@ -160,14 +170,21 @@ export async function runOnce(
     experiments: boolean,
     force: boolean,
     checkOnly: boolean,
+    channel: keyof typeof channels,
     signal: AbortSignal
 ) {
-    progress.message(`Checking the latest Phoenix build for ${platform} ${arch}…`);
-    const pkg = await getDesktopPackage(platform, arch, signal);
+    progress.message(`Checking the latest Phoenix build for ${platform} ${arch} (${channels[channel]})…`);
+    const pkg = await getDesktopPackage(platform, arch, channel, signal);
     const version = versionFromFilename(pkg.filename);
     const state = await readState();
     const installed = state.installs[destination];
     const exists = await directoryExists(destination);
+
+    // Persist the channel choice even when no update follows, so later launches keep it.
+    if (installed && installed.channel !== channel) {
+        installed.channel = channel;
+        await writeState(state);
+    }
 
     if (!needsUpdate({ installedSha: installed?.sha256, latestSha: pkg.sha256, destinationExists: exists, force })) {
         progress.finish();
@@ -189,6 +206,7 @@ export async function runOnce(
         version,
         platform,
         arch,
+        channel,
         experiments,
         updatedAt: new Date().toISOString()
     };
@@ -222,6 +240,7 @@ async function main() {
         options: {
             platform: { type: "string" },
             architecture: { type: "string", default: process.arch },
+            channel: { type: "string" },
             output: { type: "string" },
             "no-experiments": { type: "boolean" },
             daemon: { type: "boolean", default: false },
@@ -242,6 +261,8 @@ initial install (the "setup"); afterwards it re-downloads, re-patches and reinst
 whenever Discord ships a new build, so the bypass survives updates.
 
 --output     Install directory to manage (default: a per-user location for this OS).
+--channel    Which Phoenix track to follow: stable or development (default: the saved
+             choice, else stable). The choice is remembered per install.
 --check      Only report whether an update is available; install nothing.
 --daemon     Keep running and check every --interval seconds.
 --interval   Seconds between daemon checks (default: 3600).
@@ -266,6 +287,10 @@ The install state is stored in ${stateFile}.`.trim()
 
     const destination = resolve(values.output ?? defaultDestination());
     const experiments = !values["no-experiments"];
+    const channel = values.channel ?? (await savedChannel(destination));
+    if (!isChannel(channel)) {
+        throw new Error("Choose --channel stable or development.");
+    }
 
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -273,14 +298,14 @@ The install state is stored in ${stateFile}.`.trim()
     process.on("SIGTERM", stop);
 
     if (!values.daemon) {
-        await runOnce(platform, arch, destination, experiments, values.force, values.check, controller.signal);
+        await runOnce(platform, arch, destination, experiments, values.force, values.check, channel, controller.signal);
         return;
     }
 
     console.log(`Daemon started. Checking ${destination} every ${interval}s. Ctrl+C to stop.`);
     while (!controller.signal.aborted) {
         try {
-            await runOnce(platform, arch, destination, experiments, false, false, controller.signal);
+            await runOnce(platform, arch, destination, experiments, false, false, channel, controller.signal);
         } catch (error) {
             progress.clear();
             console.error(`Update check failed: ${error instanceof Error ? error.message : String(error)}`);

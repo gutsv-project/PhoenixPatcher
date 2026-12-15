@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { isArchitecture, isPlatform } from "../src/desktop/download.ts";
-import { defaultDestination, hostPlatform, runOnce } from "./autoUpdate.ts";
+import { isArchitecture, isChannel, isPlatform } from "../src/desktop/download.ts";
+import { defaultDestination, hostPlatform, runOnce, savedChannel } from "./autoUpdate.ts";
 import { installLauncher } from "./install-launcher.ts";
 import { updateThenLaunch } from "./launch.ts";
 
@@ -16,7 +16,8 @@ Usage:
 
 Downloads the official Phoenix build from Discord and patches out the account gate
 locally (Experiments on by default). No Discord files are bundled; updates re-patch
-automatically on the next launch.`;
+automatically on the next launch. Use --channel stable|development to pick the track
+(remembered per install; default stable).`;
 
 const commands = new Set(["update", "install", "uninstall", "launch"]);
 
@@ -28,6 +29,7 @@ async function main() {
         args: argv,
         options: {
             output: { type: "string" },
+            channel: { type: "string" },
             check: { type: "boolean", default: false },
             force: { type: "boolean", short: "f", default: false },
             help: { type: "boolean", short: "h" }
@@ -50,6 +52,12 @@ async function main() {
         return;
     }
 
+    const channel =
+        (typeof values.channel === "string" ? values.channel : undefined) ?? (await savedChannel(destination));
+    if (!isChannel(channel)) {
+        throw new Error("Choose --channel stable or development.");
+    }
+
     if (sub === "update") {
         const platform = hostPlatform();
         const arch = process.arch;
@@ -65,12 +73,13 @@ async function main() {
             true,
             Boolean(values.force),
             Boolean(values.check),
+            channel,
             controller.signal
         );
         return;
     }
 
-    await updateThenLaunch(destination, positionals as string[]);
+    await updateThenLaunch(destination, positionals as string[], channel);
 }
 
 if (import.meta.main) {

@@ -1,6 +1,8 @@
 export const platforms = { linux: "Linux", osx: "macOS", win: "Windows" };
 export const architectures = { x64: "x64", arm64: "ARM64" };
-export const channel = "stable";
+// Discord serves Phoenix on both a stable and a development track; the user picks which to follow.
+export const channels = { stable: "Stable", development: "Development" };
+export const defaultChannel: keyof typeof channels = "stable";
 
 export function isPlatform(value: string): value is keyof typeof platforms {
     return Object.hasOwn(platforms, value);
@@ -10,9 +12,14 @@ export function isArchitecture(value: string): value is keyof typeof architectur
     return Object.hasOwn(architectures, value);
 }
 
+export function isChannel(value: string): value is keyof typeof channels {
+    return Object.hasOwn(channels, value);
+}
+
 export async function getDesktopPackage(
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
+    channel: keyof typeof channels = defaultChannel,
     signal?: AbortSignal
 ) {
     const manifest = new URL("https://updates.discord.com/distributions/phoenix/manifests/latest");
@@ -79,8 +86,9 @@ export async function downloadDesktopPackage(
 export async function downloadDesktop(
     platform: keyof typeof platforms,
     arch: keyof typeof architectures,
+    channel: keyof typeof channels = defaultChannel,
     signal?: AbortSignal
 ) {
-    const desktopPackage = await getDesktopPackage(platform, arch, signal);
+    const desktopPackage = await getDesktopPackage(platform, arch, channel, signal);
     return downloadDesktopPackage(desktopPackage, signal);
 }

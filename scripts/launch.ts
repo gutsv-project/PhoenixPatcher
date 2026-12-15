@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { isArchitecture, isPlatform } from "../src/desktop/download.ts";
-import { defaultDestination, hostPlatform, runOnce } from "./autoUpdate.ts";
+import { type channels, isArchitecture, isChannel, isPlatform } from "../src/desktop/download.ts";
+import { defaultDestination, hostPlatform, runOnce, savedChannel } from "./autoUpdate.ts";
 
 // Root-level entry point suffix per platform. The base name is the build's own runtime_executable
 // (development ships "DiscordDevelopment", stable "Discord"), read from its packaging manifest.
@@ -58,13 +58,22 @@ export function launchDiscord(destination: string, forward: string[]) {
 
 // Best-effort update check, then start Discord. Shared by the Node launcher and the
 // standalone binary; never blocks starting Discord on a failed/offline check.
-export async function updateThenLaunch(destination: string, forward: string[]) {
+export async function updateThenLaunch(destination: string, forward: string[], channel?: keyof typeof channels) {
     const platform = hostPlatform();
     const arch = process.arch;
     if (isPlatform(platform) && isArchitecture(arch)) {
         const controller = new AbortController();
         try {
-            await runOnce(platform, arch, destination, true, false, false, controller.signal);
+            await runOnce(
+                platform,
+                arch,
+                destination,
+                true,
+                false,
+                false,
+                channel ?? (await savedChannel(destination)),
+                controller.signal
+            );
         } catch (error) {
             console.warn(
                 `Update check did not complete; starting the current install. ${error instanceof Error ? error.message : String(error)}`
@@ -76,7 +85,7 @@ export async function updateThenLaunch(destination: string, forward: string[]) {
 
 async function main() {
     const { values, positionals } = parseArgs({
-        options: { output: { type: "string" }, help: { type: "boolean", short: "h" } },
+        options: { output: { type: "string" }, channel: { type: "string" }, help: { type: "boolean", short: "h" } },
         allowPositionals: true,
         strict: false
     });
@@ -95,7 +104,12 @@ Discord still starts.`.trim()
     const destination = resolve(
         typeof values.output === "string" && values.output ? values.output : defaultDestination()
     );
-    await updateThenLaunch(destination, positionals as string[]);
+    const channel =
+        (typeof values.channel === "string" ? values.channel : undefined) ?? (await savedChannel(destination));
+    if (!isChannel(channel)) {
+        throw new Error("Choose --channel stable or development.");
+    }
+    await updateThenLaunch(destination, positionals as string[], channel);
 }
 
 if (import.meta.main) {

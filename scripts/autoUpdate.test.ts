@@ -3,7 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { defaultChannel, isChannel } from "../src/desktop/download.ts";
 import { needsUpdate, readState, writeState } from "./autoUpdate.ts";
+
+// Channel validation + default.
+assert.ok(isChannel("stable") && isChannel("development"), "known channels are valid");
+assert.ok(!isChannel("nightly") && !isChannel(""), "unknown channels are rejected");
+assert.ok(isChannel(defaultChannel), "the default is a valid channel");
 
 // needsUpdate: install when forced, when missing, or when the hash changed.
 assert.equal(needsUpdate({ latestSha: "a", destinationExists: true, force: true }), true, "force always updates");
@@ -35,6 +41,7 @@ try {
         version: "1.2.3",
         platform: "linux" as const,
         arch: "x64" as const,
+        channel: "stable" as const,
         experiments: true,
         updatedAt: new Date().toISOString()
     };

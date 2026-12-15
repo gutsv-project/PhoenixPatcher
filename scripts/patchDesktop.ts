@@ -8,7 +8,14 @@ import { parseArgs } from "node:util";
 import { createBrotliDecompress } from "node:zlib";
 
 import { type DesktopPatchOptions, desktopZip } from "../src/desktop/archive.ts";
-import { downloadDesktopPackage, getDesktopPackage, isArchitecture, isPlatform } from "../src/desktop/download.ts";
+import {
+    defaultChannel,
+    downloadDesktopPackage,
+    getDesktopPackage,
+    isArchitecture,
+    isChannel,
+    isPlatform
+} from "../src/desktop/download.ts";
 import { writeArchive } from "./lib/archiveOutput.ts";
 import { writeDesktopDirectory } from "./lib/installDesktop.ts";
 import { checkOutput } from "./lib/output.ts";
@@ -49,6 +56,7 @@ async function main() {
         options: {
             platform: { type: "string" },
             architecture: { type: "string", default: process.arch },
+            channel: { type: "string" },
             input: { type: "string" },
             sha256: { type: "string" },
             output: { type: "string" },
@@ -77,6 +85,10 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
     if (!isPlatform(platform) || !isArchitecture(arch)) {
         throw new Error("Choose --platform linux|osx|win and --architecture x64|arm64.");
     }
+    const channel = values.channel ?? defaultChannel;
+    if (!isChannel(channel)) {
+        throw new Error("Choose --channel stable or development.");
+    }
 
     if (values.input === "") {
         throw new Error("--input cannot be empty");
@@ -100,7 +112,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
             output = `discord-phoenix-${platform}-${arch}`;
         } else {
             progress.message(`Looking up the latest Phoenix desktop build for ${platform} ${arch}…`);
-            desktopPackage = await getDesktopPackage(platform, arch);
+            desktopPackage = await getDesktopPackage(platform, arch, channel);
             output = basename(desktopPackage.filename, ".zip");
         }
     }
@@ -115,7 +127,7 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
     );
     const { body, sha256, size } = input
         ? await openLocalArchive(input, expectedSha256)
-        : await downloadDesktopPackage(desktopPackage ?? (await getDesktopPackage(platform, arch)));
+        : await downloadDesktopPackage(desktopPackage ?? (await getDesktopPackage(platform, arch, channel)));
 
     const directory = await mkdtemp(join(tmpdir(), "discord-phoenix-"));
     try {
