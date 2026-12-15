@@ -142,9 +142,11 @@ function versionFromFilename(filename: string) {
     return /^discord-phoenix-(.+)-(?:linux|osx|win)-(?:x64|arm64)\.zip$/.exec(filename)?.[1] ?? "unknown";
 }
 
-async function directoryExists(path: string) {
-    const info = await stat(path).catch(() => undefined);
-    return info?.isDirectory() ?? false;
+// A complete install always carries Discord's packaging manifest; treat its absence as "not installed"
+// so a half-written or externally broken directory self-heals on the next run instead of launching nothing.
+async function installExists(destination: string) {
+    const info = await stat(join(destination, "discord-packaging.json")).catch(() => undefined);
+    return info?.isFile() ?? false;
 }
 
 const progress = createProgressDisplay();
@@ -216,7 +218,7 @@ export async function runOnce(
     const version = versionFromFilename(pkg.filename);
     const state = await readState();
     const installed = state.installs[destination];
-    const exists = await directoryExists(destination);
+    const exists = await installExists(destination);
 
     // Persist the channel choice even when no update follows, so later launches keep it —
     // but never on a dry --check run, which must not mutate the saved state.
