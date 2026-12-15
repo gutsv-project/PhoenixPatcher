@@ -18,7 +18,7 @@ export type Os = (typeof oses)[number];
 export type Form = (typeof forms)[number];
 
 export function packageName(os: Os, form: Form) {
-    return `discord-phoenix-${form}-${os}`;
+    return `discord-phoenix-v2-${form}-${os}`;
 }
 
 // Standalone (Node-free) binaries, one per OS/arch, built by compiling cli.ts with Bun.

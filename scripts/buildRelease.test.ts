@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 
 import { extraFiles, forms, oses, packageName, standaloneName, standaloneTargets } from "./buildRelease.ts";
 
-assert.equal(packageName("linux", "portable"), "discord-phoenix-portable-linux");
-assert.equal(packageName("windows", "setup"), "discord-phoenix-setup-windows");
+assert.equal(packageName("linux", "portable"), "discord-phoenix-v2-portable-linux");
+assert.equal(packageName("windows", "setup"), "discord-phoenix-v2-setup-windows");
 
 // Standalone: one target per OS/arch; Windows gets a .exe.
 assert.equal(standaloneName("macos", "arm64"), "discord-phoenix-standalone-macos-arm64");
