@@ -148,25 +148,32 @@ MimeType=x-scheme-handler/discord;
     throw new Error(`Unsupported platform: ${platform}`);
 }
 
-// On Windows, the installed Phoenix executable carries the red Discord Development icon; point the
-// shortcuts at it. Returns undefined when it is not there yet (nothing downloaded), so no icon is set.
+// The Windows build ships its own channel icon as app.ico (stable = blue, development = red); point
+// the shortcuts at it. Falls back to the installed executable, then to no icon (nothing downloaded
+// yet). Using app.ico also avoids referencing the multi-hundred-MB runtime executable.
 async function phoenixIcon(destination: string | undefined) {
     if (process.platform !== "win32" || !destination) {
         return undefined;
     }
+    const candidates = [win32.join(destination, "app.ico")];
     try {
         const manifest = JSON.parse(await readFile(win32.join(destination, "discord-packaging.json"), "utf8"));
-        const name = typeof manifest.runtime_executable === "string" ? manifest.runtime_executable : undefined;
-        if (!name) {
-            return undefined;
+        // runtime_executable already carries ".exe" on Windows; withEntrypointSuffix won't double it.
+        if (typeof manifest.runtime_executable === "string" && manifest.runtime_executable) {
+            candidates.push(win32.join(destination, withEntrypointSuffix(manifest.runtime_executable, "win32")));
         }
-        // runtime_executable already carries ".exe" on Windows; don't double it (→ .exe.exe → no icon).
-        const exe = win32.join(destination, withEntrypointSuffix(name, "win32"));
-        await stat(exe);
-        return exe;
     } catch {
-        return undefined;
+        // No readable manifest; the app.ico candidate above still covers a normal install.
     }
+    for (const candidate of candidates) {
+        try {
+            await stat(candidate);
+            return candidate;
+        } catch {
+            // Try the next candidate.
+        }
+    }
+    return undefined;
 }
 
 // Windows can redirect the Desktop (e.g. to OneDrive), so %USERPROFILE%\Desktop may not exist and
