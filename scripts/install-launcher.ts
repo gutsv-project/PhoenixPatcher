@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 import { defaultDestination } from "./autoUpdate.ts";
+import { withEntrypointSuffix } from "./launch.ts";
 
 const run = promisify(execFile);
 
@@ -158,7 +159,8 @@ async function phoenixIcon(destination: string | undefined) {
         if (!name) {
             return undefined;
         }
-        const exe = win32.join(destination, `${name}.exe`);
+        // runtime_executable already carries ".exe" on Windows; don't double it (→ .exe.exe → no icon).
+        const exe = win32.join(destination, withEntrypointSuffix(name, "win32"));
         await stat(exe);
         return exe;
     } catch {

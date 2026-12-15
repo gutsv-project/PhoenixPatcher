@@ -11,6 +11,14 @@ import { defaultDestination, hostPlatform, runOnce } from "./autoUpdate.ts";
 const entrypointSuffix = { linux: "", darwin: ".app", win32: ".exe" };
 const developmentName = { linux: "DiscordDevelopment", darwin: "Discord Development", win32: "DiscordDevelopment" };
 
+// Add the platform entry-point extension unless the name already carries it. Discord's
+// Windows packaging manifest lists runtime_executable as "DiscordDevelopment.exe" already,
+// so blindly appending ".exe" would spawn "DiscordDevelopment.exe.exe" (ENOENT).
+export function withEntrypointSuffix(name: string, platform: keyof typeof entrypointSuffix) {
+    const suffix = entrypointSuffix[platform];
+    return suffix && !name.endsWith(suffix) ? name + suffix : name;
+}
+
 function entrypoint(destination: string) {
     const platform = process.platform as keyof typeof entrypointSuffix;
     if (!(platform in entrypointSuffix)) {
@@ -25,7 +33,7 @@ function entrypoint(destination: string) {
     } catch {
         // No readable manifest (e.g. nothing installed yet); fall back to the development launcher name.
     }
-    return name + entrypointSuffix[platform];
+    return withEntrypointSuffix(name, platform);
 }
 
 export function launchCommand(destination: string, forward: string[]) {

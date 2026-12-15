@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
-import { launchCommand } from "./launch.ts";
+import { launchCommand, withEntrypointSuffix } from "./launch.ts";
+
+// Regression: the platform suffix is added when missing but NEVER doubled, even when the
+// packaging manifest already includes it (Windows "DiscordDevelopment.exe" -> .exe.exe bug).
+assert.equal(withEntrypointSuffix("DiscordDevelopment", "win32"), "DiscordDevelopment.exe");
+assert.equal(withEntrypointSuffix("DiscordDevelopment.exe", "win32"), "DiscordDevelopment.exe");
+assert.equal(withEntrypointSuffix("DiscordDevelopment", "linux"), "DiscordDevelopment");
+assert.equal(withEntrypointSuffix("Discord Development", "darwin"), "Discord Development.app");
+assert.equal(withEntrypointSuffix("Discord Development.app", "darwin"), "Discord Development.app");
 
 // On this host, the launcher runs the installed entrypoint and forwards args.
 const { command, args } = launchCommand("/opt/DiscordPhoenix", ["discord://invite/x"]);
