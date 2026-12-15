@@ -38,6 +38,10 @@ assert.match(startMenu.args.at(-1)!, /TargetPath = "\/usr\/bin\/node"/);
 assert.match(desktop.args.at(-1)!, /Desktop\\\\Discord Phoenix\.lnk/);
 assert.equal(win.remove.length, 2, "removes both shortcuts");
 
+// A redirected Desktop (e.g. OneDrive) is honored instead of %USERPROFILE%\Desktop.
+const redirected = launcherPlan("win32", { ...env, desktop: "C:\\Users\\me\\OneDrive\\Desktop" });
+assert.match(redirected.commands[1].args.at(-1)!, /OneDrive\\\\Desktop\\\\Discord Phoenix\.lnk/);
+
 // With an icon (the installed Phoenix .exe), both shortcuts set IconLocation.
 const withIcon = launcherPlan("win32", { ...env, icon: "C:\\\\DP\\\\Discord.exe" });
 assert.ok(

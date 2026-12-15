@@ -19,6 +19,9 @@ export interface LauncherEnv {
     // Absolute path to an icon source (on Windows, the installed Phoenix .exe, whose embedded Discord
     // Development logo is red). Omitted when the app is not installed yet; the shortcut then has no icon.
     icon?: string;
+    // Absolute path to the user's Desktop. Windows can redirect it (e.g. to OneDrive), so
+    // %USERPROFILE%\Desktop may not exist; resolved from the system when omitted.
+    desktop?: string;
 }
 
 interface PlanFile {
@@ -116,10 +119,8 @@ MimeType=x-scheme-handler/discord;
             "Programs"
         );
         // A Start Menu entry and a Desktop shortcut, both named "Discord Phoenix".
-        const links = [
-            win32.join(programs, "Discord Phoenix.lnk"),
-            win32.join(env.home, "Desktop", "Discord Phoenix.lnk")
-        ];
+        const desktop = env.desktop ?? win32.join(env.home, "Desktop");
+        const links = [win32.join(programs, "Discord Phoenix.lnk"), win32.join(desktop, "Discord Phoenix.lnk")];
         const target = env.exec[0];
         const args = env.exec
             .slice(1)
@@ -168,10 +169,30 @@ async function phoenixIcon(destination: string | undefined) {
     }
 }
 
+// Windows can redirect the Desktop (e.g. to OneDrive), so %USERPROFILE%\Desktop may not exist and
+// writing a .lnk there throws DirectoryNotFoundException. Ask Windows for the real Desktop folder;
+// fall back to the default on any failure.
+async function desktopDirectory() {
+    if (process.platform !== "win32") {
+        return undefined;
+    }
+    try {
+        const { stdout } = await run("powershell", [
+            "-NoProfile",
+            "-Command",
+            "[Environment]::GetFolderPath('DesktopDirectory')"
+        ]);
+        return stdout.trim() || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 // Creates (or with uninstall=true, removes) the per-user app entry that runs `exec`.
 export async function installLauncher(exec: string[], uninstall: boolean, destination?: string) {
     const icon = uninstall ? undefined : await phoenixIcon(destination);
-    const plan = launcherPlan(process.platform, { exec, home: homedir(), appData: process.env.APPDATA, icon });
+    const desktop = await desktopDirectory();
+    const plan = launcherPlan(process.platform, { exec, home: homedir(), appData: process.env.APPDATA, icon, desktop });
 
     if (uninstall) {
         for (const path of plan.remove) {
