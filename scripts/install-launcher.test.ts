@@ -15,17 +15,29 @@ assert.match(linux.files[0].contents, /Exec="\/usr\/bin\/node" "\/repo\/scripts\
 assert.match(linux.files[0].contents, /x-scheme-handler\/discord/);
 assert.deepEqual(linux.remove, ["/home/me/.local/share/applications/discord-phoenix.desktop"]);
 
-// macOS: an app bundle with an exec stub and an Info.plist registering discord://.
+// macOS from a checkout: an app bundle with a stub that runs launch.ts.
 const mac = launcherPlan("darwin", env);
 const stub = mac.files.find(f => f.path.endsWith("/MacOS/launch"));
 assert.ok(stub, "has a MacOS/launch stub");
 assert.equal(stub.mode, 0o755, "stub is executable");
 assert.match(stub.contents, /exec "\/usr\/bin\/node" "\/repo\/scripts\/launch\.ts"/);
-assert.ok(
-    mac.files.some(f => f.path.endsWith("Info.plist") && /CFBundleURLSchemes/.test(f.contents)),
-    "has an Info.plist with the discord scheme"
-);
+assert.deepEqual(mac.copies, [], "nothing to copy without a binary or an icon");
 assert.deepEqual(mac.remove, ["/home/me/Applications/Discord Phoenix.app"]);
+
+// macOS standalone: the binary and Discord's icon are copied in, so the download can be deleted.
+const macApp = launcherPlan("darwin", {
+    exec: ["/dl/discord-phoenix-arm64"],
+    home: "/home/me",
+    icon: "/apps/Discord.app/Contents/Resources/Discord.icns"
+});
+const contents = "/home/me/Applications/Discord Phoenix.app/Contents";
+assert.deepEqual(macApp.copies, [
+    { from: "/dl/discord-phoenix-arm64", path: `${contents}/MacOS/launch`, mode: 0o755 },
+    { from: "/apps/Discord.app/Contents/Resources/Discord.icns", path: `${contents}/Resources/AppIcon.icns` }
+]);
+assert.equal(macApp.files.length, 1, "no stub next to the binary");
+assert.match(macApp.files[0].contents, /CFBundleIconFile<\/key>\s*<string>AppIcon</);
+assert.doesNotMatch(macApp.files[0].contents, /CFBundleURLSchemes/, "leaves discord:// to Discord itself");
 
 // Windows: PowerShell commands that create a Start Menu AND a Desktop .lnk pointing at launch.ts.
 const win = launcherPlan("win32", env);

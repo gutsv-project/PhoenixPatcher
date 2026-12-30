@@ -1,3 +1,4 @@
+import { signAdHoc } from "../native/codesign.ts";
 import { patchPhoenixHost } from "../native/host.ts";
 import { type Bytes, text } from "../shared/binary.ts";
 import type { Progress } from "../shared/progress.ts";
@@ -7,7 +8,11 @@ import { patchExperimentSettings } from "./experiments/settings.ts";
 
 const executables = {
     linux: ["bin/DiscordDevelopment", "bin/discord-phoenix"],
-    osx: ["Discord Development.app/Contents/MacOS/Discord Development", "Discord Phoenix.app/Contents/MacOS/Discord"],
+    osx: [
+        "Discord.app/Contents/MacOS/Discord",
+        "Discord Development.app/Contents/MacOS/Discord Development",
+        "Discord Phoenix.app/Contents/MacOS/Discord"
+    ],
     win: ["DiscordDevelopment.exe", "Discord.exe"]
 };
 
@@ -160,6 +165,10 @@ export async function* desktopFiles(
                         const reason = error instanceof Error ? error.message : String(error);
                         onWarning?.(`Could not enable Experiments in ${name}. ${reason}`);
                     }
+                }
+                if (platform === "osx") {
+                    onProgress?.({ status: `Signing ${name}`, completed: start, total });
+                    await signAdHoc(bytes);
                 }
                 let position = 0;
                 file = new ReadableStream({

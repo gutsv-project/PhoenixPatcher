@@ -17,7 +17,7 @@
         "deploy": "pnpm build && wrangler deploy",
         "generate-types": "wrangler types",
         "test": "pnpm check && pnpm fmt:check && pnpm test:unit",
-        "test:unit": "node scripts/autoUpdate.test.ts && node scripts/launch.test.ts && node scripts/install-launcher.test.ts && node scripts/buildRelease.test.ts",
+        "test:unit": "node scripts/autoUpdate.test.ts && node scripts/launch.test.ts && node scripts/install-launcher.test.ts && node scripts/buildRelease.test.ts && node src/native/codesign.test.ts",
         "check": "pnpm generate-types && astro check",
         "fmt": "oxfmt --write",
         "fmt:check": "oxfmt --check"

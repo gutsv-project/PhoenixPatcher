@@ -103,7 +103,7 @@
             Run the app by opening
             <strong>
                 {#if platform === "osx"}
-                    Discord Development.app
+                    Discord.app
                 {:else if platform === "win"}
                     DiscordDevelopment.exe
                 {:else}
@@ -115,7 +115,10 @@
 
     <button type="submit" disabled={!!status}>Build patched desktop ZIP</button>
     {#if platform === "osx"}
-        <small>Patching invalidates Discord's code signature. macOS may refuse to run the modified app.</small>
+        <small
+            >The patched app is re-signed without Apple's notarization. On first launch, allow it in System Settings →
+            Privacy & Security.</small
+        >
     {/if}
     {#if status}
         <small role="status">{status}</small>

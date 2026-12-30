@@ -176,9 +176,6 @@ Saves the patched app to a directory. Use --output FILE.zip to write a ZIP.
         }
         progress.update({ status: "Desktop patch complete", completed: 1, total: 1 });
         progress.finish();
-        if (platform === "osx") {
-            console.warn("Patching invalidates Discord's code signature. macOS may refuse to run the modified app.");
-        }
         console.log(output);
     } finally {
         await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

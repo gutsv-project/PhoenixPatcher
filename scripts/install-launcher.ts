@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 import { defaultDestination } from "./autoUpdate.ts";
-import { withEntrypointSuffix } from "./launch.ts";
+import { entrypoint, withEntrypointSuffix } from "./launch.ts";
 
 const run = promisify(execFile);
 
@@ -17,7 +17,8 @@ export interface LauncherEnv {
     home: string;
     appData?: string;
     // Absolute path to an icon source (on Windows, the installed Phoenix .exe, whose embedded Discord
-    // Development logo is red). Omitted when the app is not installed yet; the shortcut then has no icon.
+    // Development logo is red; on macOS, the installed app's .icns). Omitted when the app is not installed
+    // yet; the shortcut then has no icon.
     icon?: string;
     // Absolute path to the user's Desktop. Windows can redirect it (e.g. to OneDrive), so
     // %USERPROFILE%\Desktop may not exist; resolved from the system when omitted.
@@ -32,6 +33,7 @@ interface PlanFile {
 
 interface Plan {
     files: PlanFile[];
+    copies?: { from: string; path: string; mode?: number }[];
     commands: { cmd: string; args: string[] }[];
     // Paths/commands to undo an install.
     remove: string[];
@@ -74,7 +76,12 @@ MimeType=x-scheme-handler/discord;
         const app = join(env.home, "Applications", "Discord Phoenix.app");
         const binary = join(app, "Contents", "MacOS", "launch");
         const plist = join(app, "Contents", "Info.plist");
-        const launcher = `#!/bin/sh\nexec ${exec} "$@"\n`;
+        const icon = join(app, "Contents", "Resources", "AppIcon.icns");
+        // The self-contained binary goes inside the bundle, so the app outlives the unzipped download.
+        // A checkout (node + script) keeps a stub that runs it in place.
+        const standalone = env.exec.length === 1;
+        // LSUIElement keeps this short-lived updater out of the Dock, where Discord then shows up with its
+        // own icon. discord:// links belong to Discord's bundle, which registers them itself.
         const info = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -85,24 +92,23 @@ MimeType=x-scheme-handler/discord;
     <string>com.acerhizmq.discord-phoenix</string>
     <key>CFBundleExecutable</key>
     <string>launch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>Discord</string>
-            <key>CFBundleURLSchemes</key>
-            <array><string>discord</string></array>
-        </dict>
-    </array>
+    <key>LSUIElement</key>
+    <true/>
 </dict>
 </plist>
 `;
         return {
             files: [
                 { path: plist, contents: info },
-                { path: binary, contents: launcher, mode: 0o755 }
+                ...(standalone ? [] : [{ path: binary, contents: `#!/bin/sh\nexec ${exec} "$@"\n`, mode: 0o755 }])
+            ],
+            copies: [
+                ...(standalone ? [{ from: env.exec[0], path: binary, mode: 0o755 }] : []),
+                ...(env.icon ? [{ from: env.icon, path: icon }] : [])
             ],
             commands: [],
             remove: [app],
@@ -152,6 +158,11 @@ MimeType=x-scheme-handler/discord;
 // the shortcuts at it. Falls back to the installed executable, then to no icon (nothing downloaded
 // yet). Using app.ico also avoids referencing the multi-hundred-MB runtime executable.
 async function phoenixIcon(destination: string | undefined) {
+    if (process.platform === "darwin" && destination) {
+        const resources = join(destination, entrypoint(destination), "Contents", "Resources");
+        const icon = (await readdir(resources).catch(() => [])).find(name => name.endsWith(".icns"));
+        return icon && join(resources, icon);
+    }
     if (process.platform !== "win32" || !destination) {
         return undefined;
     }
@@ -212,8 +223,14 @@ export async function installLauncher(exec: string[], uninstall: boolean, destin
         return;
     }
 
-    for (const file of plan.files) {
+    // Copied by content, so a browser's quarantine flag on the download does not follow the binary.
+    const copies = await Promise.all(
+        (plan.copies ?? []).map(async ({ from, path, mode }) => ({ path, mode, contents: await readFile(from) }))
+    );
+    for (const file of [...plan.files, ...copies]) {
         await mkdir(dirname(file.path), { recursive: true });
+        // Replace rather than overwrite: macOS kills a signed executable rewritten in place.
+        await rm(file.path, { force: true });
         await writeFile(file.path, file.contents);
         if (file.mode !== undefined) {
             await chmod(file.path, file.mode);

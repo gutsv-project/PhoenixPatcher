@@ -21,6 +21,7 @@ import {
     type platforms
 } from "../src/desktop/download.ts";
 import { writeDesktopDirectory } from "./lib/installDesktop.ts";
+import { macMessage } from "./lib/macos.ts";
 import { createProgressDisplay, trackBytes } from "./lib/progress.ts";
 
 const stateFile = join(homedir(), ".phoenix-updater-state.json");
@@ -241,6 +242,7 @@ export async function runOnce(
         return true;
     }
 
+    macMessage("notification", `Sürüm ${version} indiriliyor. Bitince Discord kendiliğinden açılacak.`);
     await patchAndInstall(pkg, platform, arch, destination, experiments, signal);
     state.installs[destination] = {
         sha256: pkg.sha256,
@@ -255,9 +257,6 @@ export async function runOnce(
 
     progress.update({ status: "Update complete", completed: 1, total: 1 });
     progress.finish();
-    if (platform === "osx") {
-        console.warn("Patching invalidates Discord's code signature. macOS may refuse to run the modified app.");
-    }
     console.log(`Installed version ${version} to ${destination}`);
     return true;
 }

@@ -18,7 +18,7 @@ PhoenixPatcher removes that account gate from a local copy of the build. Your ac
 - **Experiments on by default** — unlocks the Experiments page in Settings.
 - **Survives updates** — re-downloads and re-patches whenever Discord ships a new build, so the bypass does not disappear on the next launch.
 - **Cross-platform** — Windows, Linux, and macOS, on x64 and ARM64.
-- **No Node.js on Windows** — the Windows packages ship a self-contained binary and add Desktop and Start Menu shortcuts.
+- **No Node.js on Windows and macOS** — these packages ship a self-contained binary and add an app shortcut.
 
 ## Download and install
 
@@ -31,14 +31,21 @@ Pick the package for your system from **[Releases](https://github.com/gutsv-proj
 
 Both are self-contained. Windows needs no Node.js.
 
-### Linux and macOS
+### macOS
 
-- **Setup** (`...-setup-<os>.zip`) — unzip, run `install.sh` (macOS: `install.command`). It downloads and patches Phoenix, then adds an app entry.
-- **Portable** (`...-portable-<os>.zip`) — unzip, run the `Discord Phoenix` launcher to run it in place.
+- **Setup** (`...-setup-macos.zip`) — unzip, run `install.command`. It downloads and patches Phoenix, then adds **Discord Phoenix** to `~/Applications`.
+- **Portable** (`...-portable-macos.zip`) — unzip, run `Discord Phoenix.command` to launch in place.
+
+Both are self-contained, for Apple Silicon and Intel. macOS needs no Node.js.
+
+> macOS note: patching breaks Discord's code signature, so the patcher re-signs the app locally. macOS asks for microphone, camera and screen recording access again, and may ask you to log in again. The package itself is not notarized: the first time, allow it under System Settings → Privacy & Security → **Open Anyway**.
+
+### Linux
+
+- **Setup** (`...-setup-linux.zip`) — unzip, run `install.sh`. It downloads and patches Phoenix, then adds an app entry.
+- **Portable** (`...-portable-linux.zip`) — unzip, run `Discord Phoenix.sh` to run it in place.
 
 These need Node.js 24 or newer (https://nodejs.org).
-
-> macOS note: patching changes Discord's code signature, so macOS may refuse to run the modified app.
 
 ## How it works
 

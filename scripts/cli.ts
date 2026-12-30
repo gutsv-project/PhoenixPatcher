@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { defaultDestination, hostPlatform, resolveChannel, runOnce } from "./autoUpdate.ts";
 import { installLauncher } from "./install-launcher.ts";
-import { updateThenLaunch } from "./launch.ts";
+import { reportFailure, updateThenLaunch } from "./launch.ts";
 
 const HELP = `Discord Phoenix — standalone (no Node.js required)
 
@@ -79,8 +79,5 @@ async function main() {
 }
 
 if (import.meta.main) {
-    main().catch(error => {
-        console.error(error instanceof Error ? error.message : String(error));
-        process.exitCode = 1;
-    });
+    main().catch(reportFailure);
 }

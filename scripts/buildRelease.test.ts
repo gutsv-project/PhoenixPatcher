@@ -40,11 +40,22 @@ assert.ok(winInstall, "windows setup has install.bat");
 assert.match(winInstall.contents, /discord-phoenix\.exe" update/);
 assert.match(winInstall.contents, /discord-phoenix\.exe" install/);
 
-// macOS portable uses a double-clickable .command.
-assert.ok(
-    extraFiles("macos", "portable").some(f => f.path === "Discord Phoenix.command"),
-    "macOS portable ships a .command"
+// macOS: double-clickable .command files that run the bundled binary (no Node).
+const macPortable = extraFiles("macos", "portable").find(f => f.path === "Discord Phoenix.command");
+assert.ok(macPortable, "macOS portable ships a .command");
+assert.match(macPortable.contents, /exec "\$bin" --output "\$dir\/DiscordPhoenix"/);
+const macInstall = extraFiles("macos", "setup").find(f => f.path === "install.command");
+assert.ok(macInstall, "macOS setup ships install.command");
+assert.match(
+    macInstall.contents,
+    /"\$bin" update --force \|\| exit 1\n"\$bin" install/,
+    "installs before adding the app"
 );
+for (const form of forms) {
+    for (const file of extraFiles("macos", form)) {
+        assert.doesNotMatch(file.contents, /command -v node|Requires Node/, `${file.path} does not require Node`);
+    }
+}
 
 // Linux setup: install + uninstall that call install-launcher.ts.
 const linuxSetup = extraFiles("linux", "setup");

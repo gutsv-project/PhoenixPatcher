@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import { type channels, isArchitecture, isPlatform } from "../src/desktop/download.ts";
 import { defaultDestination, hostPlatform, resolveChannel, runOnce, savedChannel } from "./autoUpdate.ts";
+import { macMessage } from "./lib/macos.ts";
 
 // Root-level entry point suffix per platform. The base name is the build's own runtime_executable
 // (development ships "DiscordDevelopment", stable "Discord"), read from its packaging manifest.
@@ -16,7 +17,7 @@ const developmentName = { linux: "DiscordDevelopment", darwin: "Discord Developm
 // the development default), so we never spawn a path that does not exist.
 const launcherCandidates: Record<keyof typeof entrypointSuffix, string[]> = {
     linux: ["Discord", "DiscordDevelopment", "DiscordCanary", "DiscordPtb"],
-    darwin: ["Discord", "Discord Development", "Discord Canary", "Discord PTB"],
+    darwin: ["Discord", "Discord Development", "Discord Phoenix", "Discord Canary", "Discord PTB"],
     win32: ["Discord", "DiscordDevelopment", "DiscordCanary", "DiscordPTB"]
 };
 
@@ -25,10 +26,14 @@ const launcherCandidates: Record<keyof typeof entrypointSuffix, string[]> = {
 // so blindly appending ".exe" would spawn "DiscordDevelopment.exe.exe" (ENOENT).
 export function withEntrypointSuffix(name: string, platform: keyof typeof entrypointSuffix) {
     const suffix = entrypointSuffix[platform];
+    if (platform === "darwin") {
+        // The macOS manifest names the executable inside the bundle ("Discord.app/Contents/MacOS/Discord").
+        name = name.split("/")[0];
+    }
     return suffix && !name.endsWith(suffix) ? name + suffix : name;
 }
 
-function entrypoint(destination: string) {
+export function entrypoint(destination: string) {
     const platform = process.platform as keyof typeof entrypointSuffix;
     if (!(platform in entrypointSuffix)) {
         throw new Error(`Unsupported platform: ${process.platform}`);
@@ -70,10 +75,25 @@ export function launchDiscord(destination: string, forward: string[]) {
     const { command, args } = launchCommand(destination, forward);
     const discord = spawn(command, args, { detached: true, stdio: "ignore" });
     discord.on("error", error => {
-        console.error(`Could not start Discord from ${destination}: ${error.message}`);
-        process.exitCode = 1;
+        reportFailure(new Error(`Could not start Discord from ${destination}: ${error.message}`));
     });
+    if (process.platform === "darwin") {
+        // `open` returns right away; its exit code is the only sign that macOS refused the app.
+        discord.on("exit", code => {
+            if (code) {
+                reportFailure(new Error(`macOS could not open Discord from ${destination}.`));
+            }
+        });
+        return;
+    }
     discord.unref();
+}
+
+export function reportFailure(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    macMessage("alert", message);
+    process.exitCode = 1;
 }
 
 // Best-effort update check, then start Discord. Shared by the Node launcher and the
@@ -95,6 +115,10 @@ export async function updateThenLaunch(destination: string, forward: string[], c
                 controller.signal
             );
         } catch (error) {
+            // Without an install there is nothing to fall back to, so say why instead of opening nothing.
+            if (!existsSync(join(destination, entrypoint(destination)))) {
+                throw error;
+            }
             console.warn(
                 `Update check did not complete; starting the current install. ${error instanceof Error ? error.message : String(error)}`
             );
@@ -129,8 +153,5 @@ Discord still starts.`.trim()
 }
 
 if (import.meta.main) {
-    main().catch(error => {
-        console.error(error instanceof Error ? error.message : String(error));
-        process.exitCode = 1;
-    });
+    main().catch(reportFailure);
 }

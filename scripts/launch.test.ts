@@ -11,6 +11,9 @@ assert.equal(withEntrypointSuffix("DiscordDevelopment", "linux"), "DiscordDevelo
 assert.equal(withEntrypointSuffix("Discord Development", "darwin"), "Discord Development.app");
 assert.equal(withEntrypointSuffix("Discord Development.app", "darwin"), "Discord Development.app");
 
+// The macOS manifest names the executable inside the bundle; the entry point is the bundle itself.
+assert.equal(withEntrypointSuffix("Discord.app/Contents/MacOS/Discord", "darwin"), "Discord.app");
+
 // On this host, the launcher runs the installed entrypoint and forwards args.
 const { command, args } = launchCommand("/opt/DiscordPhoenix", ["discord://invite/x"]);
 if (process.platform === "darwin") {

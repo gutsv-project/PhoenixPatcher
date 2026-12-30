@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { signAdHoc } from "../src/native/codesign.ts";
 import type { Bytes } from "../src/shared/binary.ts";
 import { compressFile, type Entry, pack } from "../src/shared/zip.ts";
 
@@ -48,6 +49,17 @@ it. It re-patches automatically on the next launch after Discord ships an update
 No Discord files are bundled; nothing is downloaded until you run it.
 `;
 
+const macReadme = `${standaloneReadme}
+Opening it the first time: macOS blocks downloaded scripts that are not notarized by
+Apple. Double-click the .command file once, close the warning, then go to System
+Settings > Privacy & Security and choose "Open Anyway". On macOS 14 and older you
+can right-click the file and choose Open instead.
+
+The patched Discord is re-signed locally because patching breaks Discord's own
+signature. macOS therefore treats it as a different app: it asks for microphone,
+camera and screen recording access again, also after an update.
+`;
+
 const readmeText = `Discord Phoenix — patched, auto-updating
 
 Requires Node.js 24 or newer: https://nodejs.org/en/download
@@ -59,9 +71,13 @@ Discord ships a new build.
 
 // The per-OS, per-form entry scripts. Pure, so the layout can be asserted in tests.
 export function extraFiles(os: Os, form: Form): { path: string; contents: string; mode: number }[] {
-    // Windows packages carry the self-contained binary, so they use the Node-free readme.
+    // Windows and macOS packages carry the self-contained binary, so they use the Node-free readme.
     const files: { path: string; contents: string; mode: number }[] = [
-        { path: "README.txt", contents: os === "windows" ? standaloneReadme : readmeText, mode: 0o100644 }
+        {
+            path: "README.txt",
+            contents: { windows: standaloneReadme, macos: macReadme, linux: readmeText }[os],
+            mode: 0o100644
+        }
     ];
     const exec = 0o100755;
 
@@ -88,23 +104,49 @@ export function extraFiles(os: Os, form: Form): { path: string; contents: string
         return files;
     }
 
-    // Linux + macOS share POSIX shell; macOS uses .command so Finder can double-click it.
-    const ext = os === "macos" ? "command" : "sh";
+    if (os === "macos") {
+        // .command files are double-clickable in Finder. They pick the bundled binary for this Mac's chip and
+        // clear its download quarantine: the user already approved the package by opening this script.
+        const header = `#!/bin/sh
+dir=$(CDPATH= cd "$(dirname "$0")" && pwd)
+arch=x64
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && arch=arm64
+bin="$dir/discord-phoenix-$arch"
+xattr -d com.apple.quarantine "$bin" 2>/dev/null
+`;
+        if (form === "portable") {
+            files.push({
+                path: "Discord Phoenix.command",
+                contents: `${header}exec "$bin" --output "$dir/DiscordPhoenix" "$@"\n`,
+                mode: exec
+            });
+        } else {
+            // --force: an install left by an older package has a broken signature but looks up to date.
+            files.push({
+                path: "install.command",
+                contents: `${header}echo "Discord Phoenix indiriliyor ve kuruluyor..."\n"$bin" update --force || exit 1\n"$bin" install || exit 1\necho "Kuruldu. Launchpad'den veya ~/Applications klasöründen 'Discord Phoenix' ile açabilirsin."\n`,
+                mode: exec
+            });
+            files.push({ path: "uninstall.command", contents: `${header}"$bin" uninstall\n`, mode: exec });
+        }
+        return files;
+    }
+
     const header = `#!/bin/sh\ndir=$(CDPATH= cd "$(dirname "$0")" && pwd)\ncommand -v node >/dev/null 2>&1 || { echo "Node.js 24+ gerekli: https://nodejs.org"; exit 1; }\n`;
     if (form === "portable") {
         files.push({
-            path: `Discord Phoenix.${ext}`,
+            path: "Discord Phoenix.sh",
             contents: `${header}exec node "$dir/scripts/launch.ts" --output "$dir/DiscordPhoenix" "$@"\n`,
             mode: exec
         });
     } else {
         files.push({
-            path: `install.${ext}`,
+            path: "install.sh",
             contents: `${header}node "$dir/scripts/install-launcher.ts" || exit 1\necho "Kuruldu. Uygulama menüsünden 'Discord Phoenix' ile açabilirsin."\n`,
             mode: exec
         });
         files.push({
-            path: `uninstall.${ext}`,
+            path: "uninstall.sh",
             contents: `${header}node "$dir/scripts/install-launcher.ts" --uninstall\n`,
             mode: exec
         });
@@ -133,7 +175,10 @@ async function commonFiles() {
         for (const entry of await readdir(join(repoRoot, root), { recursive: true, withFileTypes: true })) {
             if (!entry.isFile()) continue;
             const abs = join(entry.parentPath, entry.name);
-            out.push({ zipPath: relative(repoRoot, abs).split(sep).join("/"), absPath: abs });
+            const zipPath = relative(repoRoot, abs).split(sep).join("/");
+            if (!skip.test(zipPath)) {
+                out.push({ zipPath, absPath: abs });
+            }
         }
     }
     return out;
@@ -156,13 +201,23 @@ function toStream(data: Uint8Array): ReadableStream<Bytes> {
     });
 }
 
-async function buildPackage(os: Os, form: Form, common: { zipPath: string; absPath: string }[], winExe?: string) {
+async function buildPackage(
+    os: Os,
+    form: Form,
+    common: { zipPath: string; absPath: string }[],
+    exes: Map<string, string>
+) {
     const name = packageName(os, form);
     const entries: Entry[] = [];
+    // Self-contained packages ship the compiled binary, not the Node scripts.
     if (os === "windows") {
-        // Self-contained: ship the compiled binary, not the Node scripts.
-        const exeBytes = await readFile(winExe!);
+        const exeBytes = await readFile(exes.get("windows-x64")!);
         entries.push(await compressFile(`${name}/discord-phoenix.exe`, toStream(exeBytes), 0o100755));
+    } else if (os === "macos") {
+        for (const arch of ["arm64", "x64"]) {
+            const exeBytes = await readFile(exes.get(`macos-${arch}`)!);
+            entries.push(await compressFile(`${name}/discord-phoenix-${arch}`, toStream(exeBytes), 0o100755));
+        }
     } else {
         for (const file of common) {
             const bytes = await readFile(file.absPath);
@@ -183,9 +238,9 @@ async function buildPackage(os: Os, form: Form, common: { zipPath: string; absPa
 // Skipped (with a warning) when Bun or zip is unavailable, so Node-only machines
 // can still build the Node-based packages above.
 async function buildStandalone() {
-    // Returns the compiled binaries by `${os}-${arch}` so the Windows packages can embed theirs, plus the
-    // staged directories to clean up afterwards. Empty when Bun is missing (Node-only machines still build
-    // the Linux/macOS packages; Windows packages are skipped since they need the binary).
+    // Returns the compiled binaries by `${os}-${arch}` so the Windows and macOS packages can embed theirs,
+    // plus the staged directories to clean up afterwards. Empty when Bun is missing (Node-only machines still
+    // build the Linux packages; the others are skipped since they need the binary).
     const exes = new Map<string, string>();
     const stages: string[] = [];
     let built = 0;
@@ -205,8 +260,14 @@ async function buildStandalone() {
         await run("bun", ["build", "--compile", `--target=${target.bun}`, cli, "--outfile", exe], {
             maxBuffer: 64 * 1024 * 1024
         });
+        if (target.bun === "bun-darwin-x64") {
+            // Bun embeds the script but keeps its own, now stale, x64 signature (it re-signs only arm64).
+            const bytes = new Uint8Array(await readFile(exe));
+            await signAdHoc(bytes);
+            await writeFile(exe, bytes);
+        }
         // No standalone .zip is shipped; the compiled binary is only embedded in the
-        // Windows portable/setup packages below.
+        // Windows and macOS portable/setup packages below.
         exes.set(`${target.os}-${target.arch}`, exe);
     }
     return { exes, stages, built };
@@ -216,17 +277,16 @@ async function main() {
     await rm(outDir, { recursive: true, force: true });
     await mkdir(outDir, { recursive: true });
     const common = await commonFiles();
-    // Build the standalone binaries first: the Windows packages embed the Windows one.
+    // Build the standalone binaries first: the Windows and macOS packages embed theirs.
     const { exes, stages, built } = await buildStandalone();
-    const winExe = exes.get("windows-x64");
     let count = built;
     for (const os of oses) {
-        if (os === "windows" && !winExe) {
-            console.warn("Skipping Windows packages: they bundle the standalone .exe, which needs Bun.");
+        if (os !== "linux" && !exes.size) {
+            console.warn(`Skipping ${os} packages: they bundle the standalone binary, which needs Bun.`);
             continue;
         }
         for (const form of forms) {
-            const path = await buildPackage(os, form, common, winExe);
+            const path = await buildPackage(os, form, common, exes);
             console.log(`Built ${relative(repoRoot, path)}`);
             count++;
         }
